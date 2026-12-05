@@ -4,9 +4,8 @@
 )
 
 # Автоматическая публикация проекта на GitHub через API.
-# Токен нужен со scope "repo": создать можно тут: https://github.com/settings/tokens/new
+# Токен нужен со scope "repo": https://github.com/settings/tokens/new
 
-$ErrorActionPreference = "Stop"
 Write-Host "=== Публикация проекта в репозиторий $RepoName ===" -ForegroundColor Cyan
 
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
@@ -43,7 +42,7 @@ try {
     exit 1
 }
 
-# 2. создаём репозиторий через GitHub API
+# 2. создаём репозиторий через GitHub API (если уже есть — просто продолжаем)
 $body = @{
     name        = $RepoName
     description = "ПЗ.9: калькулятор на Jetpack Compose"
@@ -56,7 +55,7 @@ try {
     Write-Host "Репозиторий создан: https://github.com/$login/$RepoName" -ForegroundColor Green
 } catch {
     $status = 0
-    try { $status = $_.Exception.Response.StatusCode.value__ } catch {}
+    try { $status = [int]$_.Exception.Response.StatusCode } catch {}
     if ($status -eq 422) {
         Write-Host "Репозиторий $RepoName уже существует — продолжаю." -ForegroundColor Yellow
     } else {
@@ -66,22 +65,28 @@ try {
 }
 
 # 3. git: инициализация и коммит
-if (-not (Test-Path ".git")) { git init }
+if (-not (Test-Path ".git")) { git init | Out-Null }
 git branch -M main
 git add .
 git commit -m "ПЗ.9: калькулятор на Jetpack Compose"
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "Нечего коммитить — проект уже закоммичен, просто отправляю." -ForegroundColor Yellow
+    Write-Host "Нечего коммитить — проект уже закоммичен, отправляю как есть." -ForegroundColor Yellow
 }
 
-# 4. привязка remote и отправка (токен не сохраняется в remote)
-git remote remove origin 2>$null
-git remote add origin "https://github.com/$login/$RepoName.git"
+# 4. привязываем remote (при повторном запуске обновляем адрес)
+$remotes = @(git remote)
+if ($remotes -contains "origin") {
+    git remote set-url origin "https://github.com/$login/$RepoName.git"
+} else {
+    git remote add origin "https://github.com/$login/$RepoName.git"
+}
+
+# 5. отправка (токен используется только в момент отправки, в remote не сохраняется)
 git push "https://$login`:$Token@github.com/$login/$RepoName.git" main
 
 if ($LASTEXITCODE -eq 0) {
     Write-Host "Готово! Проект загружен: https://github.com/$login/$RepoName" -ForegroundColor Green
 } else {
-    Write-Host "Ошибка при отправке. Проверь, что токен имеет scope repo." -ForegroundColor Red
+    Write-Host "Ошибка при отправке (код $LASTEXITCODE). Проверь, что токен имеет scope repo." -ForegroundColor Red
     exit 1
 }
